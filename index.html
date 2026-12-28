@@ -1,1 +1,112 @@
-
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PuttSense session</title>
+<style>
+:root{--bg:#f4f5f1;--card:#fff;--ink:#161a17;--mute:#5d655f;--line:#dcdfd8;--dot:#2a78d6;--band:#dfeee0;--pick:#161a17;--ok:#1c7a34;--warn:#a85500}
+@media(prefers-color-scheme:dark){:root{--bg:#0e100f;--card:#191c1a;--ink:#f0f2ee;--mute:#a0a8a1;--line:#303531;--dot:#5a9cec;--band:#1c3322;--pick:#f0f2ee;--ok:#5fcb7b;--warn:#f0a040}}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;font-variant-numeric:tabular-nums;padding:max(20px,env(safe-area-inset-top)) 16px 40px;max-width:640px;margin:auto;-webkit-text-size-adjust:100%}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+h1{font-size:26px;letter-spacing:-.02em;line-height:1.15}
+.sub{color:var(--mute);font-size:15px}
+.note{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:14px;font-size:15px}
+h2{font-size:18px;margin:28px 0 10px}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-top:18px}
+dl>div{background:var(--card);padding:12px 14px}
+dt{color:var(--mute);font-size:14px}dd{font-size:25px;font-weight:650;letter-spacing:-.02em;line-height:1.25}
+dd small{font-size:15px;font-weight:500;letter-spacing:0}.sd{color:var(--mute);font-size:14px}
+.chart{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 12px 6px;margin-bottom:10px}
+.chart h3{font-size:16px;display:flex;justify-content:space-between;gap:10px}.chart h3 span{font-weight:500;color:var(--mute)}
+svg{display:block;width:100%;height:auto;touch-action:manipulation}svg text{fill:var(--mute);font-size:12px;font-family:inherit}
+.ax{color:var(--mute);font-size:14px}
+.hit{fill:transparent;cursor:pointer}
+.key{color:var(--mute);font-size:14px;display:flex;align-items:center;gap:7px;margin:2px 0 10px}.key i{width:22px;height:12px;border-radius:3px;background:var(--band);border:1px solid var(--line)}
+.tbl{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:14px}
+table{border-collapse:collapse;width:100%;font-size:15px;white-space:nowrap}
+th,td{padding:10px 11px;text-align:right;border-bottom:1px solid var(--line)}th{color:var(--mute);font-weight:500;font-size:14px}
+th:first-child,td:first-child{position:sticky;left:0;background:var(--card);text-align:center;font-weight:650}
+tbody tr{cursor:pointer}tbody tr:last-child td{border-bottom:0}tr.on td{background:var(--band)}
+.ok{color:var(--ok)}.warn{color:var(--warn)}
+button{font:inherit;font-weight:650;width:100%;min-height:50px;margin-top:18px;border:0;border-radius:12px;background:var(--ink);color:var(--bg);cursor:pointer}
+button:focus-visible{outline:3px solid var(--dot);outline-offset:2px}
+.foot{color:var(--mute);font-size:14px;margin-top:12px}
+</style></head><body>
+<main id="app"></main>
+<script>
+"use strict";
+// The putts travel in the link itself, after the "#". Browsers do not send that part to the website.
+const SAMPLE="3543525041090450664990908996882050920435899365887313030926288963243786019333194602512765982407971057189817809004256492295760028708010649423595379911444";
+// name, lowest value, step, bits. The highest code of a field means "not measured". Must match the firmware.
+const F=[["face",-12.7,.1,8],["ratio",1,.1,5],["back",0,.25,7],["ball",0,.2,6],["lie",-7.5,.25,6],["path",-15,.5,6],["attack",-7.5,.25,6],["acc",-15,1,5]];
+function decode(txt){
+  if(!/^\d{3,900}$/.test(txt))return null;
+  const b=BigInt(txt).toString(2);let i=1;
+  const take=n=>{const v=parseInt(b.substr(i,n),2);i+=n;return v};
+  if(take(4)!==1)return null;
+  const n=take(5),left=take(1)===1;
+  if(!n||b.length!==11+n*F.reduce((s,f)=>s+f[3],0))return null;
+  const putts=[];
+  for(let k=0;k<n;k++){const p={};for(const[name,lo,st,bits]of F){const v=take(bits);p[name]=v===2**bits-1?null:lo+v*st}putts.push(p)}
+  return{putts,left};
+}
+const a=Math.abs,dir=(v,p,n,d=1)=>{const r=a(v).toFixed(d);return{v:r,u:+r===0?"":v>0?p:n}};
+const M={
+ face:{t:"Face at impact",s:"Face",f:v=>dir(v,"open","closed"),d:1,hi:"open",lo:"closed",min:3},
+ path:{t:"Path",s:"Path",f:v=>dir(v,"in to out","out to in"),d:1,good:[-2,2],hi:"in to out",lo:"out to in",min:4},
+ ratio:{t:"Tempo",s:"Tempo",f:v=>({v:v.toFixed(1),u:"to 1"}),d:1,good:[1.7,2.3],mid:2,min:.6},
+ back:{t:"Backstroke",s:"Back",f:v=>({v:v.toFixed(1),u:"in"}),d:1},
+ ball:{t:"Ball speed",s:"Ball",f:v=>({v:v.toFixed(1),u:"mph"}),d:1},
+ lie:{t:"Lie at address",s:"Lie",f:v=>dir(v,"upright","flat"),d:1,good:[-2,2]},
+ attack:{t:"Attack",s:"Attack",f:v=>dir(v,"up","down"),d:1,good:[-.5,3]},
+ acc:{t:"Acceleration",s:"Accel",f:v=>({v:(v>0?"+":"")+v.toFixed(0),u:"ft/s²"}),d:0,good:[-4,4]}};
+const ORDER=["face","ratio","path","back","ball","lie","attack","acc"];
+const vals=(P,k)=>P.map(p=>p[k]).filter(v=>v!==null);
+const mean=x=>x.reduce((s,v)=>s+v,0)/x.length;
+const sd=x=>{const m=mean(x);return Math.sqrt(x.reduce((s,v)=>s+(v-m)**2,0)/(x.length-1))};
+const show=(k,v)=>{if(v===null)return"–";const r=M[k].f(v);return r.v+(r.u?" "+r.u:"")};
+let S=null,pick=-1;
+function chart(k){
+  const m=M[k],P=S.putts,x=vals(P,k);if(!x.length)return"";
+  const W=360,H=132,L=30,R=8,T=12,B=22,mid=m.mid||0,n=P.length;
+  const reach=Math.max(m.min,...x.map(v=>a(v-mid)))*1.12,Y=v=>T+(H-T-B)*(1-(v-mid+reach)/(2*reach)),cw=(W-L-R)/n,X=i=>L+cw*(i+.5);
+  const step=[.2,.5,1,2,5,10].find(s=>reach/s<=2.6)||10;let g="";
+  if(m.good)g+=`<rect x="${L}" width="${W-L-R}" y="${Y(Math.min(m.good[1],mid+reach))}" height="${Y(Math.max(m.good[0],mid-reach))-Y(Math.min(m.good[1],mid+reach))}" fill="var(--band)"/>`;
+  for(let j=-Math.floor(reach/step);j<=reach/step;j++){const v=mid+j*step;g+=`<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="${j?"var(--line)":"var(--mute)"}" stroke-width="1"/><text x="${L-6}" y="${Y(v)+4}" text-anchor="end">${m.mid?+v.toFixed(1):+a(v).toFixed(1)}</text>`}
+  P.forEach((p,i)=>{const v=p[k],on=i===pick;
+    if(on)g+=`<line x1="${X(i)}" x2="${X(i)}" y1="${T}" y2="${H-B}" stroke="var(--pick)" stroke-width="1"/>`;
+    if(v!==null)g+=`<circle cx="${X(i)}" cy="${Y(v)}" r="${on?7:5}" fill="${on?"var(--pick)":"var(--dot)"}" stroke="var(--card)" stroke-width="2"/>`;
+    if(n<=12||on||(i%2===0&&(pick<0||a(i-pick)>1)))g+=`<text x="${X(i)}" y="${H-6}" text-anchor="middle">${i+1}</text>`;
+    g+=`<rect class="hit" data-i="${i}" x="${X(i)-cw/2}" y="0" width="${cw}" height="${H}"/>`});
+  const head=pick<0?"avg "+show(k,mean(x)):`putt ${pick+1}: ${show(k,P[pick][k])}`;
+  return`<div class="chart"><h3>${m.t}<span>${head}</span></h3>${m.hi?`<div class="ax">above the line = ${m.hi}, below = ${m.lo}</div>`:""}<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${m.t} for each putt">${g}</svg></div>`;
+}
+function tone(k,v){const g=M[k].good;return!g||v===null?"":v>=g[0]-1e-6&&v<=g[1]+1e-6?"ok":"warn"}
+function draw(){
+  const P=S.putts,n=P.length;let h=`<header><h1>${n} putt${n>1?"s":""}</h1><div class="sub">PuttSense</div></header>`;
+  if(!S.sample)h+=`<p class="sub">${S.when}${S.left?", left-handed":""}</p>`;
+  if(S.sample)h+=`<p class="note">This is a sample session. Scan the code on your PuttSense to see your own putts.</p>`;
+  h+="<dl>"+ORDER.map(k=>{const x=vals(P,k);if(!x.length)return`<div><dt>${M[k].t}</dt><dd>–</dd><div class="sd">not measured</div></div>`;
+    const r=M[k].f(mean(x));return`<div><dt>${M[k].t}</dt><dd>${r.v} <small>${r.u}</small></dd><div class="sd">${x.length>1?"varies ±"+sd(x).toFixed(1):"one putt"}</div></div>`}).join("")+"</dl>";
+  h+=`<h2>Putt by putt</h2><p class="key"><i></i>Shaded = target range. Tap a putt to see its numbers.</p><div id="charts"></div>`;
+  h+=`<h2>All numbers</h2><div class="tbl"><table><thead><tr><th>Putt</th>${ORDER.map(k=>`<th>${M[k].s}</th>`).join("")}</tr></thead><tbody>${P.map((p,i)=>`<tr data-i="${i}"><td>${i+1}</td>${ORDER.map(k=>`<td class="${tone(k,p[k])}">${show(k,p[k])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  h+=`<button id="save">Save as a spreadsheet file</button><p class="foot">Face, path and attack are in degrees, measured from square at address. Your putts are stored in the link, not on a website. Bookmark or save this page to keep them.</p>`;
+  app.innerHTML=h;mark();
+  document.getElementById("save").onclick=save;
+}
+function mark(){document.getElementById("charts").innerHTML=["face","path","ratio"].map(chart).join("");document.querySelectorAll("tbody tr").forEach(r=>r.classList.toggle("on",+r.dataset.i===pick))}
+async function save(){
+  const d=new Date(),nm=`putts-${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}.csv`;
+  const csv="putt,face_deg_open,tempo,path_deg_in_to_out,backstroke_in,ball_mph,lie_deg_upright,attack_deg_up,accel_ft_s2\n"+S.putts.map((p,i)=>[i+1,...ORDER.map(k=>p[k]===null?"":+p[k].toFixed(2))].join(",")).join("\n")+"\n";
+  const file=new File([csv],nm,{type:"text/csv"});
+  if(matchMedia("(pointer:coarse)").matches&&navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file]});return}catch(e){if(e.name==="AbortError")return}}
+  const l=document.createElement("a");l.href=URL.createObjectURL(file);l.download=nm;document.body.append(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(l.href),5000);
+}
+const app=document.getElementById("app");
+app.addEventListener("click",e=>{const t=e.target.closest("[data-i]");if(!t)return;const i=+t.dataset.i;pick=pick===i?-1:i;mark()});
+function start(){
+  const code=location.hash.slice(1);pick=-1;S=decode(code||SAMPLE);
+  if(!S){app.innerHTML=`<h1>This code didn't come through</h1><p class="note">Part of the link is missing or damaged. Go back to the export page on your PuttSense and scan it again.</p>`;return}
+  S.sample=!code;S.when=code?"Opened "+new Date().toLocaleDateString(undefined,{weekday:"long",month:"long",day:"numeric"}):"Sample";draw();
+}
+addEventListener("hashchange",start);start();
+</script></body></html>
